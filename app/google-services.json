@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "579126400663",
+    "project_id": "oraxapp-4b17c",
+    "storage_bucket": "oraxapp-4b17c.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:579126400663:android:10cf7c5aae5455cc78bbd2",
+        "android_client_info": {
+          "package_name": "com.example.oraxapp"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDGp44wMytng3WNqZAlOcKjLgCM7m94yJg"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
