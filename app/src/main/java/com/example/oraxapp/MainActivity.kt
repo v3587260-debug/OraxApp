@@ -24,22 +24,6 @@ import androidx.appcompat.app.AppCompatActivity
 import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
-    val configManager = NetworkConfigManager()
-
-// उदाहरण के लिए (यहाँ अपना असली host और port डालें; free/unstable proxies फेल हो सकते हैं)
-val testProxy = ProxyProfile(
-    label = "Test-Profile-1",
-    host = "127.0.0.1",
-    port = 8080,
-    type = Proxy.Type.HTTP
-)
-
-// नेटवर्क कॉल को बैकग्राउंड थ्रेड (जैसे Coroutine या Thread) में चलाएँ, UI थ्रेड पर नहीं
-Thread {
-    val directResult = configManager.checkPublicIp(profile = null)
-    val proxyResult = configManager.checkPublicIp(profile = testProxy)
-    // यहाँ UI/Log में directResult और proxyResult दिखाएँ
-}.start()
 
     private lateinit var etUrl: EditText
     private lateinit var etTabCount: EditText
@@ -100,6 +84,22 @@ Thread {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+val configManager = NetworkConfigManager()
+
+// उदाहरण के लिए (यहाँ अपना असली host और port डालें; free/unstable proxies फेल हो सकते हैं)
+val testProxy = ProxyProfile(
+    label = "Test-Profile-1",
+    host = "127.0.0.1",
+    port = 8080,
+    type = Proxy.Type.HTTP
+)
+
+// नेटवर्क कॉल को बैकग्राउंड थ्रेड (जैसे Coroutine या Thread) में चलाएँ, UI थ्रेड पर नहीं
+Thread {
+    val directResult = configManager.checkPublicIp(profile = null)
+    val proxyResult = configManager.checkPublicIp(profile = testProxy)
+    // यहाँ UI/Log में directResult और proxyResult दिखाएँ
+}.start()
 
         val outerScroll = ScrollView(this).apply {
             isFillViewport = true
