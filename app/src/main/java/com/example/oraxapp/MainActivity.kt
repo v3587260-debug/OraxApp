@@ -23,13 +23,22 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import okhttp3.Authenticator
+import okhttp3.Credentials
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.Route
 import java.net.InetSocketAddress
 import java.net.Proxy
 import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
+
+    private val proxyHost = "p.webshare.io"
+    private val proxyPort = 80
+    private val proxyUser = "venqtryg-rotate"
+    private val proxyPass = "n88ng6e4fkvx"
 
     private lateinit var etUrl: EditText
     private lateinit var etTabCount: EditText
@@ -93,15 +102,14 @@ class MainActivity : AppCompatActivity() {
 
         val configManager = NetworkConfigManager()
 
-        // उदाहरण के लिए (यहाँ अपना असली host और port डालें; free/unstable proxies फेल हो सकते हैं)
         val testProxy = ProxyProfile(
-            label = "Test-Profile-1",
-            host = "127.0.0.1",
-            port = 8080,
+            label = "Webshare-Proxy",
+            host = proxyHost,
+            port = proxyPort,
             type = Proxy.Type.HTTP
         )
 
-        // नेटवर्क कॉल को बैकग्राउंड थ्रेड (जैसे Coroutine या Thread) में चलाएँ, UI थ्रेड पर नहीं
+        // नेटवर्क कॉल को बैकग्राउंड थ्रेड में चलाएँ, UI थ्रेड पर नहीं
         Thread {
             val directResult = configManager.checkPublicIp(profile = null)
             val proxyResult = configManager.checkPublicIp(profile = testProxy)
@@ -209,14 +217,38 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun buildProxyHttpClient(
+        host: String = proxyHost,
+        port: Int = proxyPort,
+        username: String = proxyUser,
+        password: String = proxyPass
+    ): OkHttpClient {
+        val proxyAuthenticator = object : Authenticator {
+            override fun authenticate(route: Route?, response: Response): Request? {
+                if (response.request.header("Proxy-Authorization") != null) {
+                    return null
+                }
+                val credential = Credentials.basic(username, password)
+                return response.request.newBuilder()
+                    .header("Proxy-Authorization", credential)
+                    .build()
+            }
+        }
+
+        return OkHttpClient.Builder()
+            .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(host, port)))
+            .proxyAuthenticator(proxyAuthenticator)
+            .build()
+    }
+
     private fun attachProxyToWebView(
         webView: WebView,
-        proxyHost: String = "127.0.0.1",
-        proxyPort: Int = 8080
+        host: String = proxyHost,
+        port: Int = proxyPort,
+        username: String = proxyUser,
+        password: String = proxyPass
     ) {
-        val proxyHttpClient: OkHttpClient = OkHttpClient.Builder()
-            .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyHost, proxyPort)))
-            .build()
+        val proxyHttpClient: OkHttpClient = buildProxyHttpClient(host, port, username, password)
 
         webView.webViewClient = object : ProxyInterceptWebViewClient() {
             override fun shouldInterceptRequest(
@@ -306,7 +338,7 @@ class MainActivity : AppCompatActivity() {
                 settings.domStorageEnabled = true
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
-                attachProxyToWebView(this, "127.0.0.1", 8080)
+                attachProxyToWebView(this)
                 webChromeClient = WebChromeClient()
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
