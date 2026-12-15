@@ -1,3 +1,5 @@
+package com.example.oraxapp
+
 import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
@@ -17,6 +19,8 @@ data class ProxyProfile(
 
 class NetworkConfigManager {
 
+    private val authLock = Any()
+
     private val sampleUserAgents = listOf(
         "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36",
         "Mozilla/5.0 (Linux; Android 13; SM-G991B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36",
@@ -34,15 +38,17 @@ class NetworkConfigManager {
     }
 
     fun applyProxyAuthIfNeeded(profile: ProxyProfile) {
-        if (!profile.username.isNullOrBlank() && !profile.password.isNullOrBlank()) {
-            Authenticator.setDefault(object : Authenticator() {
-                override fun getPasswordAuthentication(): PasswordAuthentication {
-                    return PasswordAuthentication(
-                        profile.username,
-                        profile.password.toCharArray()
-                    )
-                }
-            })
+        synchronized(authLock) {
+            if (!profile.username.isNullOrBlank() && !profile.password.isNullOrBlank()) {
+                Authenticator.setDefault(object : Authenticator() {
+                    override fun getPasswordAuthentication(): PasswordAuthentication {
+                        return PasswordAuthentication(
+                            profile.username,
+                            profile.password.toCharArray()
+                        )
+                    }
+                })
+            }
         }
     }
 
