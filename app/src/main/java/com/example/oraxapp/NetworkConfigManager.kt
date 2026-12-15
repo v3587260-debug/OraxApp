@@ -1,5 +1,7 @@
 package com.example.oraxapp
 
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.net.Authenticator
 import java.net.InetSocketAddress
 import java.net.PasswordAuthentication
@@ -32,8 +34,11 @@ class NetworkConfigManager {
         return sampleUserAgents[index]
     }
 
-    fun buildProxy(profile: ProxyProfile): Proxy {
-        val address = InetSocketAddress(profile.host, profile.port)
+    fun buildProxy(profile: ProxyProfile): Proxy? {
+        if (profile.host.isBlank() || profile.port !in 1..65535) {
+            return null
+        }
+        val address = InetSocketAddress(profile.host.trim(), profile.port)
         return Proxy(profile.type, address)
     }
 
@@ -52,16 +57,19 @@ class NetworkConfigManager {
         }
     }
 
-    fun checkPublicIp(profile: ProxyProfile? = null): String {
-        val targetUrl = URL("https://api.ipify.org?format=text")
-        val connection = if (profile != null) {
-            applyProxyAuthIfNeeded(profile)
-            targetUrl.openConnection(buildProxy(profile)) as HttpsURLConnection
-        } else {
-            targetUrl.openConnection() as HttpsURLConnection
-        }
+    suspend fun checkPublicIp(profile: ProxyProfile? = null): String = withContext(Dispatchers.IO) {
+        var connection: HttpsURLConnection? = null
+        return@withContext try {
+            val targetUrl = URL("https://api.ipify.org?format=text")
+            connection = if (profile != null) {
+                val proxy = buildProxy(profile)
+                    ?: return@withContext "Error: Invalid proxy host or port"
+                applyProxyAuthIfNeeded(profile)
+                targetUrl.openConnection(proxy) as HttpsURLConnection
+            } else {
+                targetUrl.openConnection() as HttpsURLConnection
+            }
 
-        return try {
             connection.requestMethod = "GET"
             connection.connectTimeout = 8000
             connection.readTimeout = 8000
@@ -77,7 +85,7 @@ class NetworkConfigManager {
         } catch (ex: Exception) {
             "Error: ${ex.message ?: "Connection failed"}"
         } finally {
-            connection.disconnect()
+            connection?.disconnect()
         }
     }
 }
