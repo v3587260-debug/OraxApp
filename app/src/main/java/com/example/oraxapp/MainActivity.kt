@@ -11,6 +11,8 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
@@ -21,6 +23,10 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import java.net.InetSocketAddress
+import java.net.Proxy
 import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
@@ -84,22 +90,23 @@ class MainActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-val configManager = NetworkConfigManager()
 
-// उदाहरण के लिए (यहाँ अपना असली host और port डालें; free/unstable proxies फेल हो सकते हैं)
-val testProxy = ProxyProfile(
-    label = "Test-Profile-1",
-    host = "127.0.0.1",
-    port = 8080,
-    type = Proxy.Type.HTTP
-)
+        val configManager = NetworkConfigManager()
 
-// नेटवर्क कॉल को बैकग्राउंड थ्रेड (जैसे Coroutine या Thread) में चलाएँ, UI थ्रेड पर नहीं
-Thread {
-    val directResult = configManager.checkPublicIp(profile = null)
-    val proxyResult = configManager.checkPublicIp(profile = testProxy)
-    // यहाँ UI/Log में directResult और proxyResult दिखाएँ
-}.start()
+        // उदाहरण के लिए (यहाँ अपना असली host और port डालें; free/unstable proxies फेल हो सकते हैं)
+        val testProxy = ProxyProfile(
+            label = "Test-Profile-1",
+            host = "127.0.0.1",
+            port = 8080,
+            type = Proxy.Type.HTTP
+        )
+
+        // नेटवर्क कॉल को बैकग्राउंड थ्रेड (जैसे Coroutine या Thread) में चलाएँ, UI थ्रेड पर नहीं
+        Thread {
+            val directResult = configManager.checkPublicIp(profile = null)
+            val proxyResult = configManager.checkPublicIp(profile = testProxy)
+            // यहाँ UI/Log में directResult और proxyResult दिखाएँ
+        }.start()
 
         val outerScroll = ScrollView(this).apply {
             isFillViewport = true
@@ -202,6 +209,69 @@ Thread {
         }
     }
 
+    private fun attachProxyToWebView(
+        webView: WebView,
+        proxyHost: String = "127.0.0.1",
+        proxyPort: Int = 8080
+    ) {
+        val proxyHttpClient: OkHttpClient = OkHttpClient.Builder()
+            .proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(proxyHost, proxyPort)))
+            .build()
+
+        webView.webViewClient = object : ProxyInterceptWebViewClient() {
+            override fun shouldInterceptRequest(
+                view: WebView,
+                request: WebResourceRequest
+            ): WebResourceResponse? {
+                if (!request.url.scheme.equals("http", ignoreCase = true) &&
+                    !request.url.scheme.equals("https", ignoreCase = true)
+                ) {
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                // Only intercept GET requests safely without losing POST bodies
+                if (!request.method.equals("GET", ignoreCase = true)) {
+                    return super.shouldInterceptRequest(view, request)
+                }
+
+                return try {
+                    val requestBuilder = Request.Builder().url(request.url.toString())
+                    request.requestHeaders?.forEach { (key, value) ->
+                        requestBuilder.addHeader(key, value)
+                    }
+
+                    val response = proxyHttpClient.newCall(requestBuilder.build()).execute()
+                    val body = response.body ?: return null
+
+                    val contentTypeHeader = response.header("Content-Type") ?: "text/html; charset=utf-8"
+                    val mimeType = contentTypeHeader.substringBefore(";").trim()
+                    val charset = contentTypeHeader
+                        .substringAfter("charset=", missingDelimiterValue = "UTF-8")
+                        .substringBefore(";")
+                        .trim()
+
+                    val responseHeaders = mutableMapOf<String, String>()
+                    for (name in response.headers.names()) {
+                        response.header(name)?.let { responseHeaders[name] = it }
+                    }
+
+                    WebResourceResponse(
+                        mimeType,
+                        charset,
+                        response.code,
+                        response.message.ifEmpty { "OK" },
+                        responseHeaders,
+                        body.byteStream()
+                    )
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }
+    }
+
+    private open class ProxyInterceptWebViewClient : WebViewClient()
+
     private fun setupTabsFromInputs(showToast: Boolean = true) {
         val url = normalizeUrl(etUrl.text.toString())
         if (url.isEmpty() || url == "https://") {
@@ -236,7 +306,7 @@ Thread {
                 settings.domStorageEnabled = true
                 settings.loadWithOverviewMode = true
                 settings.useWideViewPort = true
-                webViewClient = WebViewClient()
+                attachProxyToWebView(this, "127.0.0.1", 8080)
                 webChromeClient = WebChromeClient()
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
