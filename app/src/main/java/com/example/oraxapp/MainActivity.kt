@@ -1,217 +1,152 @@
 package com.example.oraxapp
 
-import android.annotation.SuppressLint
-import android.graphics.Color
+import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.os.Bundle
-import android.os.Handler
-import android.os.Looper
-import android.view.View
-import android.webkit.WebChromeClient
-import android.webkit.WebSettings
+import android.provider.Settings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
-import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.google.firebase.database.FirebaseDatabase
-import kotlin.random.Random
 
 class MainActivity : AppCompatActivity() {
 
     private lateinit var etUrl: EditText
-    private lateinit var btnGo: Button
-    private lateinit var btnNewTab: Button
-    private lateinit var btnToggleAuto: Button
-    private lateinit var tabBar: LinearLayout
-    private lateinit var webContainer: FrameLayout
-    private lateinit var tvStats: TextView
-
+    private lateinit var spTabCount: Spinner
+    private lateinit var btnOpenTabs: Button
+    private lateinit var btnVpnSettings: Button
+    private lateinit var tvVpnStatus: TextView
+    private lateinit var tabsContainer: LinearLayout
     private val webViews = mutableListOf<WebView>()
-    private var activeTabIndex = 0
-    private var isAutomationRunning = false
-
-    private var pageViewsCount = 0
-    private var scrollCount = 0
-    private val handler = Handler(Looper.getMainLooper())
-
-    private val userAgents = listOf(
-        "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36",
-        "Mozilla/5.0 (Linux; Android 13; SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Mobile Safari/537.36",
-        "Mozilla/5.0 (Linux; Android 12; Redmi Note 11) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Mobile Safari/537.36",
-        "Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"
-    )
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_main)
 
-        etUrl = findViewById(R.id.etUrl)
-        btnGo = findViewById(R.id.btnGo)
-        btnNewTab = findViewById(R.id.btnNewTab)
-        btnToggleAuto = findViewById(R.id.btnToggleAuto)
-        tabBar = findViewById(R.id.tabBar)
-        webContainer = findViewById(R.id.webContainer)
-        tvStats = findViewById(R.id.tvStats)
-
-        createNewTab("https://www.google.com")
-
-        btnGo.setOnClickListener {
-            var url = etUrl.text.toString().trim()
-            if (url.isNotEmpty()) {
-                if (!url.startsWith("http://") && !url.startsWith("https://")) {
-                    url = "https://$url"
-                }
-                getCurrentWebView()?.loadUrl(url)
-            }
+        val rootLayout = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(24, 24, 24, 24)
         }
 
-        btnNewTab.setOnClickListener {
-            createNewTab("https://www.google.com")
+        // 1. लिंक डालने का बॉक्स (एक बार डालें)
+        etUrl = EditText(this).apply {
+            hint = "https://example.com"
+            setText("https://")
+            setSelection(text.length)
         }
+        rootLayout.addView(etUrl)
 
-        btnToggleAuto.setOnClickListener {
-            isAutomationRunning = !isAutomationRunning
-            if (isAutomationRunning) {
-                btnToggleAuto.text = "Stop Auto"
-                btnToggleAuto.setBackgroundColor(Color.RED)
-                startHumanAutomation()
-                Toast.makeText(this, "Automation शुरू हो गया", Toast.LENGTH_SHORT).show()
-            } else {
-                btnToggleAuto.text = "Start Auto"
-                btnToggleAuto.setBackgroundColor(Color.DKGRAY)
-                handler.removeCallbacksAndMessages(null)
-                Toast.makeText(this, "Automation बंद", Toast.LENGTH_SHORT).show()
-            }
-        }
-    }
-
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun createNewTab(initialUrl: String) {
-        val webView = WebView(this).apply {
-            layoutParams = FrameLayout.LayoutParams(
-                FrameLayout.LayoutParams.MATCH_PARENT,
-                FrameLayout.LayoutParams.MATCH_PARENT
+        // 2. कितने टैब खोलने हैं (1 से 8)
+        val tabCounts = (1..8).map { "$it Tabs" }
+        spTabCount = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                tabCounts
             )
-            settings.javaScriptEnabled = true
-            settings.domStorageEnabled = true
-            settings.useWideViewPort = true
-            settings.loadWithOverviewMode = true
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-            settings.setSupportMultipleWindows(false)
-            settings.userAgentString = userAgents.random()
+            setSelection(2) // डिफ़ॉल्ट 3 Tabs
+        }
+        rootLayout.addView(spTabCount)
 
-            webChromeClient = WebChromeClient()
-            webViewClient = object : WebViewClient() {
-                override fun onPageFinished(view: WebView?, url: String?) {
-                    super.onPageFinished(view, url)
-                    if (view == getCurrentWebView()) {
-                        etUrl.setText(url)
-                    }
-                    pageViewsCount++
-                    updateStatsAndSync()
-                    injectStealthAndPopupBlocker(view)
-                }
+        // 3. लिंक से उतने टैब खोलने का बटन
+        btnOpenTabs = Button(this).apply {
+            text = "Open in Selected Tabs"
+            setOnClickListener { openUrlInSelectedTabs() }
+        }
+        rootLayout.addView(btnOpenTabs)
+
+        // 4. VPN सेक्शन (Android VPN स्थिति + सिस्टम VPN सेटिंग शॉर्टकट)
+        tvVpnStatus = TextView(this).apply {
+            setPadding(0, 16, 0, 8)
+        }
+        rootLayout.addView(tvVpnStatus)
+
+        btnVpnSettings = Button(this).apply {
+            text = "Open VPN Settings"
+            setOnClickListener {
+                startActivity(Intent(Settings.ACTION_VPN_SETTINGS))
             }
         }
+        rootLayout.addView(btnVpnSettings)
 
-        webViews.add(webView)
-        webContainer.addView(webView)
-        switchToTab(webViews.size - 1)
-        webView.loadUrl(initialUrl)
-    }
-
-    private fun switchToTab(index: Int) {
-        if (index !in webViews.indices) return
-        activeTabIndex = index
-
-        for (i in webViews.indices) {
-            webViews[i].visibility = if (i == index) View.VISIBLE else View.GONE
+        // 5. टैब्स दिखने का एरिया
+        tabsContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, 16, 0, 0)
         }
-        etUrl.setText(webViews[index].url ?: "")
-        refreshTabBar()
-        updateStatsAndSync()
+        rootLayout.addView(tabsContainer)
+
+        setContentView(rootLayout)
+        updateVpnStatus()
     }
 
-    private fun refreshTabBar() {
-        tabBar.removeAllViews()
-        for (i in webViews.indices) {
-            val tabBtn = Button(this).apply {
-                text = "Tab ${i + 1}"
-                textSize = 11f
-                setTextColor(Color.WHITE)
-                setBackgroundColor(if (i == activeTabIndex) Color.parseColor("#00796B") else Color.parseColor("#333333"))
-                setOnClickListener { switchToTab(i) }
-            }
-            tabBar.addView(tabBtn)
+    override fun onResume() {
+        super.onResume()
+        updateVpnStatus()
+    }
+
+    private fun normalizeUrl(raw: String): String {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return ""
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) {
+            trimmed
+        } else {
+            "https://$trimmed"
         }
     }
 
-    private fun getCurrentWebView(): WebView? {
-        return webViews.getOrNull(activeTabIndex)
-    }
+    private fun openUrlInSelectedTabs() {
+        val targetUrl = normalizeUrl(etUrl.text.toString())
+        if (targetUrl.isEmpty() || targetUrl == "https://") {
+            Toast.makeText(this, "सही लिंक डालें", Toast.LENGTH_SHORT).show()
+            return
+        }
 
-    private fun injectStealthAndPopupBlocker(webView: WebView?) {
-        val js = """
-            (function() {
-                Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
-                let popups = document.querySelectorAll('[class*="popup"], [class*="modal"], [id*="cookie"], [class*="banner"]');
-                popups.forEach(p => p.style.display = 'none');
-            })();
-        """.trimIndent()
-        webView?.evaluateJavascript(js, null)
-    }
+        val selectedCount = spTabCount.selectedItemPosition + 1
+        tabsContainer.removeAllViews()
+        webViews.clear()
 
-    private fun startHumanAutomation() {
-        if (!isAutomationRunning) return
+        val tabHeightPx = (220 * resources.displayMetrics.density).toInt()
 
-        val humanDelay = Random.nextLong(3000, 8000)
-        handler.postDelayed({
-            if (!isAutomationRunning) return@postDelayed
-
-            val currentWeb = getCurrentWebView()
-            val action = Random.nextInt(1, 10)
-
-            when {
-                action <= 6 -> {
-                    val scrollY = Random.nextInt(250, 700)
-                    currentWeb?.evaluateJavascript("window.scrollBy({top: $scrollY, behavior: 'smooth'});", null)
-                    scrollCount++
-                    updateStatsAndSync()
-                }
-                action <= 8 -> {
-                    if (webViews.size > 1) {
-                        val nextTab = (activeTabIndex + 1) % webViews.size
-                        switchToTab(nextTab)
-                    }
-                }
-                else -> {
-                    currentWeb?.reload()
-                }
+        for (i in 1..selectedCount) {
+            val label = TextView(this).apply {
+                text = "Tab $i: $targetUrl"
+                setPadding(0, 12, 0, 4)
             }
+            val webView = WebView(this).apply {
+                settings.javaScriptEnabled = true
+                settings.domStorageEnabled = true
+                webViewClient = WebViewClient()
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    tabHeightPx
+                )
+                loadUrl(targetUrl)
+            }
+            tabsContainer.addView(label)
+            tabsContainer.addView(webView)
+            webViews.add(webView)
+        }
 
-            startHumanAutomation()
-        }, humanDelay)
+        Toast.makeText(this, "$selectedCount टैब में लिंक खुल रहा है", Toast.LENGTH_SHORT).show()
     }
 
-    private fun updateStatsAndSync() {
-        tvStats.text = "Tabs: ${webViews.size} | Views: $pageViewsCount | Scrolls: $scrollCount"
+    private fun updateVpnStatus() {
+        val cm = getSystemService(ConnectivityManager::class.java)
+        val activeNetwork = cm?.activeNetwork
+        val caps = cm?.getNetworkCapabilities(activeNetwork)
+        val isVpnActive = caps?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
 
-        val dbRef = FirebaseDatabase.getInstance().getReference("session_stats")
-        val data = mapOf(
-            "active_tabs" to webViews.size,
-            "total_views" to pageViewsCount,
-            "total_scrolls" to scrollCount,
-            "last_updated" to System.currentTimeMillis()
-        )
-        dbRef.setValue(data)
-    }
-
-    override fun onDestroy() {
-        handler.removeCallbacksAndMessages(null)
-        super.onDestroy()
+        tvVpnStatus.text = if (isVpnActive) {
+            "VPN Status: Connected (Active)"
+        } else {
+            "VPN Status: Not Connected — नीचे बटन से VPN चालू करें"
+        }
     }
 }
